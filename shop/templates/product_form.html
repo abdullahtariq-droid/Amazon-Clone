@@ -1,0 +1,90 @@
+{# prettier-ignore-start #}
+{% extends "base.html" %}
+{% block title %}Add Product{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2>Add a new Product</h2>
+
+    {% if errors %}
+    <div class="alert alert-danger">
+        Please fix the errors below.
+    </div>
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data"  action="{{ form_action }}">
+        {% csrf_token %}
+
+        <div class="mb-3">
+            <label class="form-label">Name</label>
+            <input type="text" name="name" class="form-control"
+                value="{{ serializer.initial_data.name|default_if_none:'' }}">
+            {% if errors.name %}
+            <div class="text-danger">{{ errors.name }}</div>
+            {% endif %}
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Slug</label>
+            <input type="text" name="slug" class="form-control"
+                value="{{ serializer.initial_data.slug|default_if_none:'' }}">
+            {% if errors.slug %}
+            <div class="text-danger">{{ errors.slug }}</div>
+            {% endif %}
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Description</label>
+            <textarea name="description"
+                class="form-control">{{ serializer.initial_data.description|default_if_none:'' }}</textarea>
+            {% if errors.description %}
+            <div class="text-danger">{{ errors.description }}</div>
+            {% endif %}
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Price</label>
+            <input type="number" name="price" step="0.01" class="form-control"
+                value="{{ serializer.initial_data.price|default_if_none:'' }}">
+            {% if errors.price %}
+            <div class="text-danger">{{ errors.price }}</div>
+            {% endif %}
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Inventory</label>
+            <input type="number" name="inventory" class="form-control"
+                value="{{ serializer.initial_data.inventory|default_if_none:'' }}">
+            {% if errors.inventory %}
+            <div class="text-danger">{{ errors.inventory }}</div>
+            {% endif %}
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Image</label>
+            <input type="file" name="image" class="form-control">
+            {% if errors.image %}
+            <div class="text-danger">{{ errors.image }}</div>
+            {% endif %}
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Category</label>
+            <select name="category" class="form-control">
+                {% for cat in categories %}
+                <option value="{{ cat.id }}" {% if cat.id == selected_category %} selected {% elif serializer.instance and
+                    serializer.instance.category and cat.id == serializer.instance.category.id %} selected {% endif %}>
+                    {{ cat.name }}
+                </option>
+                {% endfor %}
+            </select>
+            {% if errors.category %}
+            <div class="text-danger">{{ errors.category }}</div>
+            {% endif %}
+        </div>
+
+        <button type="submit" class="btn btn-primary">Save</button>
+    </form>
+</div>
+{% endblock %}
+{# prettier-ignore-end #}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Carts{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2>All Carts</h2>
+
+    <ul class="list-group">
+        {% for cart in carts %}
+        <li class="list-group-item">
+            Cart #{{ cart.id }}
+            <a href="/api/carts/{{ cart.id }}/" class="btn btn-sm btn-primary float-end">View</a>
+        </li>
+        {% empty %}
+        <li class="list-group-item">No carts available.</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endblock %}
