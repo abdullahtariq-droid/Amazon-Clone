@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework import viewsets, renderers, permissions
 from rest_framework.response import Response
+from rest_framework.reverse import reverse
 from django.shortcuts import redirect
 from .models import Product, Category, Cart, CartItem, Order, OrderItem
 from .serializers import (
@@ -16,16 +17,48 @@ class BaseJinjaViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.AllowAny]
     renderer_classes = [renderers.JSONRenderer, renderers.TemplateHTMLRenderer]
 
+    search_fields = []  # override in subclasses if needed
+
+    def filter_queryset(self, queryset):
+        """Add search filter automatically if ?search= is in query params"""
+        query = self.request.GET.get(
+            "search") or self.request.query_params.get("search")
+        if query and self.search_fields:
+            from django.db.models import Q
+            q_objects = Q()
+            for field in self.search_fields:
+                kwargs = {f"{field}__icontains": query}
+                q_objects |= Q(**kwargs)
+            queryset = queryset.filter(q_objects)
+        return queryset
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        if request.accepted_renderer.format == "html":
+            # generic template fallback if subclass doesn’t override
+            return Response(
+                {"objects": queryset, "search": request.GET.get("search", "")},
+                template_name="list.html"
+            )
+        return super().list(request, *args, **kwargs)
+
 
 # ---------- PRODUCT ----------
 class ProductViewSet(BaseJinjaViewSet):
     queryset = Product.objects.filter(is_active=True)
     serializer_class = ProductSerializer
 
+    search_fields = ["name", "description"]
+
     def list(self, request, *args, **kwargs):
-        qs = self.get_queryset()
+        qs = self.filter_queryset(self.get_queryset())
+        search_term = request.GET.get("search", "")
+
         if request.accepted_renderer.format == 'html':
-            return Response({'products': qs}, template_name='product_list.html')
+            return Response(
+                {'products': qs, "search": search_term},
+                template_name="product_list.html"
+            )
         return super().list(request, *args, **kwargs)
 
     def create(self, request, *args, **kwargs):
@@ -90,10 +123,14 @@ class CategoryViewSet(BaseJinjaViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
 
+    search_fields = ["name", "description"]
+
     def list(self, request, *args, **kwargs):
         qs = self.get_queryset()
         if request.accepted_renderer.format == 'html':
-            return Response({'categories': qs}, template_name='category_list.html')
+            return Response({
+                'categories': qs, "search": search_term},
+                template_name='category_list.html')
         return super().list(request, *args, **kwargs)
 
 
@@ -102,10 +139,14 @@ class CartViewSet(BaseJinjaViewSet):
     queryset = Cart.objects.all()
     serializer_class = CartSerializer
 
+    search_fields = ["name", "description"]
+
     def list(self, request, *args, **kwargs):
         qs = self.get_queryset()
         if request.accepted_renderer.format == 'html':
-            return Response({'carts': qs}, template_name='cart_list.html')
+            return Response({
+                'carts': qs, "search": search_term},
+                template_name='cart_list.html')
         return super().list(request, *args, **kwargs)
 
     @action(detail=False, methods=["post"])
@@ -175,7 +216,8 @@ class CartViewSet(BaseJinjaViewSet):
         # create an order
         order = Order.objects.create(
             user=cart.user if cart.user else None,
-            address=None,  # you can add address handling later
+            # safe fallback  # you can add address handling later
+            address=getattr(cart.user, "default_address", None)
         )
 
         # move items into OrderItems
@@ -193,13 +235,24 @@ class CartViewSet(BaseJinjaViewSet):
         # update total
         order.total = order_total
         order.save()
+
+        from .utils import send_order_status_email
+        send_order_status_email(order)
+
         # clear cart after checkout
         items.delete()
-        if request.accepted_renderer.format == 'html':
+
+        # HTML request → redirect
+        if request.accepted_renderer.format == "html":
             return redirect(f"/api/orders/{order.id}/")
 
+        # otherwise return JSON for API clients
         return Response(
-            {"message": "Checkout successful!", "order_id": order.id},
+            {
+                "message": "Checkout successful!",
+                "order_id": order.id,
+                "order_url": reverse("order-detail", args=[order.id], request=request),
+            },
             status=status.HTTP_201_CREATED
         )
 
@@ -208,11 +261,14 @@ class CartViewSet(BaseJinjaViewSet):
 class CartItemViewSet(BaseJinjaViewSet):
     queryset = CartItem.objects.all()
     serializer_class = CartItemSerializer
+    search_fields = ["name", "description"]
 
     def list(self, request, *args, **kwargs):
         qs = self.get_queryset()
         if request.accepted_renderer.format == 'html':
-            return Response({'cart_items': qs}, template_name='cartitem_list.html')
+            return Response({
+                'cart_items': qs,  "search": search_term},
+                template_name='cartitem_list.html')
         return super().list(request, *args, **kwargs)
 
 
@@ -221,10 +277,14 @@ class OrderViewSet(BaseJinjaViewSet):
     queryset = Order.objects.all()
     serializer_class = OrderSerializer
 
+    search_fields = ["name", "description"]
+
     def list(self, request, *args, **kwargs):
         qs = self.get_queryset()
         if request.accepted_renderer.format == 'html':
-            return Response({'orders': qs}, template_name='order_list.html')
+            return Response({
+                'orders': qs,  "search": search_term},
+                template_name='order_list.html')
         return super().list(request, *args, **kwargs)
 
     def retrieve(self, request, *args, **kwargs):
@@ -232,9 +292,23 @@ class OrderViewSet(BaseJinjaViewSet):
         if request.accepted_renderer.format == 'html':
             return Response(
                 {"order": order, "items": order.items.all()},
-                template_name="order_detail.html"   # ✅ add template here
+                template_name="order_detail.html"
             )
         return super().retrieve(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        response = super().update(request, *args, **kwargs)
+
+        if response.status_code in [200, 202]:
+            order = self.get_object()
+            from .utils import send_order_status_email
+            email_sent = send_order_status_email(order)
+            if email_sent:
+                print(f" Email sent to {order.user.email}")
+            else:
+                print(" Email not sent")
+
+        return response
 
 
 # ---------- ORDER ITEM ----------

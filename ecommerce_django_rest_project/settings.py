@@ -135,3 +135,14 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+
+
+EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_HOST = "smtp.gmail.com"
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = "tariqabdullah1001@gmail.com"            # your Gmail
+EMAIL_HOST_PASSWORD = "pazyxpjmhhnwyqre"
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+
+# pazy xpjm hhnw yqre
